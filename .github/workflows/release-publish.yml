@@ -22,24 +22,21 @@ jobs:
       id-token: write # Request the GitHub OIDC token for NuGet Trusted Publishing
 
     steps:
-      - name: Download release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: |
-          gh release download "$RELEASE_TAG" \
-            --pattern "*.nupkg" \
-            --dir ./artifacts \
-            --repo "${{ github.repository }}"
+      - parallel:
+          - name: Download release assets
+            env:
+              GH_TOKEN: ${{ github.token }}
+              RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+            run: |
+              gh release download "$RELEASE_TAG" \
+                --pattern "*.nupkg" \
+                --dir ./artifacts \
+                --repo "${{ github.repository }}"
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: |
-            8.0.x
-            9.0.x
-            10.0.x
-            11.0.x
+          - name: Setup .NET
+            uses: actions/setup-dotnet@v5
+            with:
+              dotnet-version: '11.0.x'
 
       - name: Verify packages
         run: |

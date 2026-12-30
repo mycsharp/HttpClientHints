@@ -43,7 +43,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0 # Required for GitVersion
+          fetch-depth: 0 # Required for NBGV
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -51,30 +51,34 @@ jobs:
           dotnet-version: ${{ inputs.dotnet-version }}
           global-json-file: ./global.json
 
-      - name: Calculate Version with NBGV
-        uses: dotnet/nbgv@master
-        id: nbgv
-        with:
-          setAllVars: true
+      - parallel:
+          - name: Calculate Version with NBGV
+            uses: dotnet/nbgv@v0.5.2
+            id: nbgv
+            with:
+              setAllVars: true
+
+          - name: Restore dependencies
+            run: dotnet restore
 
       - name: Version Info
         run: |
           echo "Calculated version: ${{ steps.nbgv.outputs.SemVer2 }}"
 
-      - name: Restore dependencies
-        run: dotnet restore
-
       - name: Build
         run: dotnet build --configuration ${{ inputs.configuration }} --no-restore /p:Version=${{ steps.nbgv.outputs.SemVer2 }}
+
+      # Pack reads the library binaries while coverage runs on the test assemblies.
+      - name: Pack NuGet packages
+        background: true
+        if: inputs.create-pack
+        run: dotnet pack --configuration ${{ inputs.configuration }} --no-build --output ./artifacts /p:PackageVersion=${{ steps.nbgv.outputs.SemVer2 }}
 
       - name: Test
         run: dotnet test --configuration ${{ inputs.configuration }} --no-build --results-directory TestResults --results-directory-layout per-module -- --report-trx --coverage --coverage-output-format cobertura
 
-      - name: Check code coverage
-        shell: pwsh
-        run: ./eng/Assert-CodeCoverage.ps1 -ResultsDirectory TestResults -Threshold 100
-
       - name: Upload test results
+        background: true
         if: always() && inputs.upload-test-results
         uses: actions/upload-artifact@v6
         with:
@@ -83,9 +87,11 @@ jobs:
             **/TestResults/**/*.trx
             **/TestResults/**/*.cobertura.xml
 
-      - name: Pack NuGet packages
-        if: inputs.create-pack
-        run: dotnet pack --configuration ${{ inputs.configuration }} --no-build --output ./artifacts /p:PackageVersion=${{ steps.nbgv.outputs.SemVer2 }}
+      - name: Check code coverage
+        shell: pwsh
+        run: ./eng/Assert-CodeCoverage.ps1 -ResultsDirectory TestResults -Threshold 100
+
+      - wait-all:
 
       - name: Upload NuGet packages
         if: inputs.create-pack
@@ -104,21 +110,26 @@ jobs:
         framework: [net8.0, net9.0, net10.0, net11.0]
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
+      # One SDK is enough. Each job restores only its own self-contained target.
+      - parallel:
+          - name: Checkout code
+            uses: actions/checkout@v6
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: ${{ inputs.dotnet-version }}
-          global-json-file: ./global.json
+          - name: Setup .NET
+            uses: actions/setup-dotnet@v5
+            with:
+              dotnet-version: '11.0.x'
 
-      - name: Install Native AOT prerequisites
-        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+          - name: Ensure Native AOT prerequisites are installed
+            run: |
+              if ! command -v clang || ! dpkg-query -W -f='${db:Status-Status}' zlib1g-dev | grep -qx installed; then
+                sudo apt-get update
+                sudo apt-get install -y clang zlib1g-dev
+              fi
 
       # The libraries are rooted completely: every trimming or AOT warning fails the publish.
       - name: Publish smoke test with Native AOT
-        run: dotnet publish tests/HttpClientHints.NativeAot.Smoke --configuration Release --framework ${{ matrix.framework }} --runtime linux-x64 --output ./artifacts/aot
+        run: dotnet publish tests/HttpClientHints.NativeAot.Smoke --configuration Release --framework ${{ matrix.framework }} -p:TargetFrameworks=${{ matrix.framework }} --runtime linux-x64 --output ./artifacts/aot
 
       - name: Run smoke test
         run: ./artifacts/aot/MyCSharp.HttpClientHints.NativeAot.Smoke

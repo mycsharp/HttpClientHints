@@ -58,15 +58,16 @@ jobs:
             with:
               setAllVars: true
 
+          # The dedicated Native AOT jobs restore the platform-specific runtime and compiler packs.
           - name: Restore dependencies
-            run: dotnet restore
+            run: dotnet restore -p:PublishAot=false
 
       - name: Version Info
         run: |
           echo "Calculated version: ${{ steps.nbgv.outputs.SemVer2 }}"
 
       - name: Build
-        run: dotnet build --configuration ${{ inputs.configuration }} --no-restore /p:Version=${{ steps.nbgv.outputs.SemVer2 }}
+        run: dotnet build --configuration ${{ inputs.configuration }} --no-restore -p:PublishAot=false /p:Version=${{ steps.nbgv.outputs.SemVer2 }}
 
       # Pack reads the library binaries while coverage runs on the test assemblies.
       - name: Pack NuGet packages

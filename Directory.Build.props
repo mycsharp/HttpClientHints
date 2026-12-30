@@ -83,6 +83,10 @@
     <NuGetAuditLevel>low</NuGetAuditLevel>
   </PropertyGroup>
 
+  <!-- Older test and benchmark targets consume System.Text.Json as a transitive package. -->
+  <ItemGroup Condition="('$(IsTestProject)' == 'true' OR '$(IsBenchmarkProject)' == 'true') AND ('$(TargetFramework)' == 'net8.0' OR '$(TargetFramework)' == 'net9.0')">
+    <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
   <ItemGroup Label="Default Test Dependencies" Condition="'$(IsTestProject)' == 'true'">
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
